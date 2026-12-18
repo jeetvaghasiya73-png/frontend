@@ -27,7 +27,8 @@ import {
   EyeOff,
   Lock,
   X,
-  KeyRound
+  KeyRound,
+  Languages
 } from "lucide-react";
 import { authFetch, API } from "@/lib/authFetch";
 import { useAuthStore } from "@/lib/authStore";
@@ -202,6 +203,27 @@ export default function SettingsPage() {
   const [addingEmail, setAddingEmail] = useState(false);
   const [removingEmail, setRemovingEmail] = useState<string | null>(null);
 
+  // WhatsApp Bot Language Configuration
+  const [waDefaultLang, setWaDefaultLang] = useState<string>("English");
+  const [waPresetLangs, setWaPresetLangs] = useState<string[]>(["English", "Hindi", "Hinglish", "Gujarati", "Gujlish"]);
+  const [waCustomLangs, setWaCustomLangs] = useState<string[]>([]);
+  const [newWaLang, setNewWaLang] = useState("");
+  const [savingWaLang, setSavingWaLang] = useState(false);
+
+  const fetchWaLanguages = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API}/api/v1/settings/whatsapp-languages`);
+      if (res.ok) {
+        const data = await res.json();
+        setWaDefaultLang(data.default_language || "English");
+        setWaPresetLangs(data.preset_languages || ["English", "Hindi", "Hinglish", "Gujarati", "Gujlish"]);
+        setWaCustomLangs(data.custom_languages || []);
+      }
+    } catch (e) {
+      console.error("Failed to load WhatsApp languages:", e);
+    }
+  }, []);
+
   const fetchAdminEmails = useCallback(async () => {
     try {
       const res = await authFetch(`${API}/api/v1/settings/admin-emails`);
@@ -217,7 +239,82 @@ export default function SettingsPage() {
   useEffect(() => {
     fetchOverview();
     fetchAdminEmails();
-  }, [fetchOverview, fetchAdminEmails]);
+    fetchWaLanguages();
+  }, [fetchOverview, fetchAdminEmails, fetchWaLanguages]);
+
+  const handleSelectWaLanguage = async (lang: string) => {
+    if (!canManageSettings || savingWaLang) return;
+    setSavingWaLang(true);
+    try {
+      const res = await authFetch(`${API}/api/v1/settings/whatsapp-languages/select`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: lang }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWaDefaultLang(data.default_language || lang);
+        setWaPresetLangs(data.preset_languages || waPresetLangs);
+        setWaCustomLangs(data.custom_languages || waCustomLangs);
+        showToast("success", `WhatsApp bot language set to ${data.default_language || lang}!`);
+      } else {
+        showToast("error", data.detail || "Failed to update WhatsApp language.");
+      }
+    } catch (err) {
+      showToast("error", "Network error updating WhatsApp language.");
+    } finally {
+      setSavingWaLang(false);
+    }
+  };
+
+  const handleAddWaLanguage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageSettings || !newWaLang.trim() || savingWaLang) return;
+    setSavingWaLang(true);
+    try {
+      const res = await authFetch(`${API}/api/v1/settings/whatsapp-languages/add`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: newWaLang.trim(), select_immediately: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWaDefaultLang(data.default_language || newWaLang.trim());
+        setWaPresetLangs(data.preset_languages || waPresetLangs);
+        setWaCustomLangs(data.custom_languages || []);
+        setNewWaLang("");
+        showToast("success", `Added & activated '${data.default_language}' for WhatsApp bot!`);
+      } else {
+        showToast("error", data.detail || "Failed to add custom language.");
+      }
+    } catch (err) {
+      showToast("error", "Network error adding custom language.");
+    } finally {
+      setSavingWaLang(false);
+    }
+  };
+
+  const handleDeleteWaLanguage = async (lang: string) => {
+    if (!canManageSettings || savingWaLang) return;
+    setSavingWaLang(true);
+    try {
+      const res = await authFetch(`${API}/api/v1/settings/whatsapp-languages/${encodeURIComponent(lang)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWaDefaultLang(data.default_language || "English");
+        setWaCustomLangs(data.custom_languages || []);
+        showToast("success", `Removed custom language '${lang}'.`);
+      } else {
+        showToast("error", data.detail || "Failed to remove custom language.");
+      }
+    } catch (err) {
+      showToast("error", "Network error removing custom language.");
+    } finally {
+      setSavingWaLang(false);
+    }
+  };
 
   const handleAddAdminEmail = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -954,6 +1051,115 @@ export default function SettingsPage() {
             <span>API: FastAPI 0.115+</span>
           </div>
         </div>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          WHATSAPP BOT LANGUAGE & CUSTOM DIALECTS
+      ───────────────────────────────────────────────────────────── */}
+      <div className="crm-card p-6 border border-[var(--dash-border)] rounded-lg space-y-5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--dash-border)] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center border border-emerald-500/20 shrink-0">
+              <Languages className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[var(--dash-text)] flex items-center gap-2">
+                <span>WhatsApp Bot Language</span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  Active: {waDefaultLang}
+                </span>
+              </h2>
+              <p className="text-xs text-[var(--dash-text-muted)] mt-0.5">
+                All WhatsApp bot replies use the selected language below until a user explicitly asks to switch languages in chat.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <label className="text-xs font-bold text-[var(--dash-text)] block">
+            Select Default Bot Language:
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {waPresetLangs.map((lang) => {
+              const isActive = waDefaultLang.toLowerCase() === lang.toLowerCase();
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  disabled={!canManageSettings || savingWaLang}
+                  onClick={() => handleSelectWaLanguage(lang)}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                    isActive
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 shadow-xs"
+                      : "bg-[var(--dash-surface-alt)] text-[var(--dash-text)] border-[var(--dash-border)] hover:border-emerald-500/30"
+                  }`}
+                >
+                  {isActive && <Check className="w-3.5 h-3.5" />}
+                  <span>{lang}</span>
+                </button>
+              );
+            })}
+
+            {waCustomLangs.map((lang) => {
+              const isActive = waDefaultLang.toLowerCase() === lang.toLowerCase();
+              return (
+                <div
+                  key={lang}
+                  className={`inline-flex items-center rounded-lg border text-xs font-bold transition ${
+                    isActive
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 shadow-xs"
+                      : "bg-[var(--dash-surface-alt)] text-[var(--dash-text)] border-[var(--dash-border)]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={!canManageSettings || savingWaLang}
+                    onClick={() => handleSelectWaLanguage(lang)}
+                    className="px-3 py-2 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isActive && <Check className="w-3.5 h-3.5" />}
+                    <span>{lang}</span>
+                  </button>
+                  {canManageSettings && (
+                    <button
+                      type="button"
+                      disabled={savingWaLang}
+                      onClick={() => handleDeleteWaLanguage(lang)}
+                      className="pr-2.5 pl-1 py-2 text-rose-500 hover:text-rose-400 cursor-pointer"
+                      title={`Remove custom language ${lang}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {canManageSettings && (
+          <form onSubmit={handleAddWaLanguage} className="pt-2 border-t border-[var(--dash-border)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="flex-1">
+              <input
+                type="text"
+                required
+                placeholder="Add custom language (e.g. Marathi, Tamil, Spanish, Formal Hindi)..."
+                value={newWaLang}
+                onChange={(e) => setNewWaLang(e.target.value)}
+                className="crm-input w-full text-xs font-mono py-2 px-3"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingWaLang || !newWaLang.trim()}
+              className="crm-btn-primary px-4 py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {savingWaLang ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{savingWaLang ? "Saving..." : "Add & Activate Language"}</span>
+            </button>
+          </form>
+        )}
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
